@@ -301,7 +301,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 
     <div class="pt-foot">
       <b>Portal Educativo 1.281</b> · uso oficial de la escuela<br>
-      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.89</span>
+      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.90</span>
     </div>
   </div>
 </div>
@@ -461,7 +461,7 @@ function loadStore(k, fb){ try{ return JSON.parse(localStorage.getItem(k)) ?? fb
 // FORZAR ACTUALIZACIÓN A v2.1 - Tareas interactivas
 const APP_VERSION='2.2-corregida';
 /** 🏷️ sello que se muestra en el menú (dirección + versión de la PWA). Se cambia solo acá. */
-const APP_VERSION_UI='v3.89';
+const APP_VERSION_UI='v3.90';
 if(localStorage.getItem('app_version') !== APP_VERSION){
   localStorage.setItem('actividades', JSON.stringify(actividadesSeed));
   localStorage.setItem('entregasInteractivas', JSON.stringify([]));
@@ -3943,7 +3943,7 @@ function asisCursoDocente() {
   if (!mios.length) return { label: '9no Grado · Turno Mañana', grado: '9no Grado', turno: 'Mañana (TM)' };
   const sel = window.asisCurso;
   const elegido = sel && typeof sel === 'object' && sel.grado
-    ? mios.find(c => c.grado === sel.grado && String(c.turno || '') === String(sel.turno || ''))
+    ? mios.find(c => c.grado === sel.grado && String(c.turno || '') === String(sel.turno || '') && String(c.seccion||'')===String(sel.seccion||''))
     : (typeof sel === 'string' ? mios.find(c => c.label === sel) : null);
   return elegido || mios[0];
 }
@@ -3965,9 +3965,10 @@ function asisSeccionActual() {
   if (currentUser.role === 'docente') {
     if (window.asisSeccionDocente != null && window.asisSeccionDocente !== '') return String(window.asisSeccionDocente);
     const d = currentUser.docente || {};
-    return String(d.seccion || '');
+    return String(asisCursoDocente().seccion || d.seccion || '');
   }
-  return '';
+  if (currentUser.role === 'padre') return String(currentUser.hijoSeccion || '');
+  return String(currentUser.seccion || '');
 }
 
 /** Secciones que existen hoy en el curso que se está mirando (A, B, C…). */
@@ -4089,7 +4090,7 @@ function asisApiUrl() {
   // vinculado, la asistencia del 8vo se guardaba en la planilla del 9no y se
   // mezclaban los cursos. Ahora, si falta vincular, se avisa y queda en cola.
   try {
-    return getNotasApiUrl(asisGradoActual(), asisTurnoActual());
+    return getNotasApiUrl(asisGradoActual(), asisTurnoActual(), asisSeccionActual());
   } catch (e) { return ''; }
 }
 /* 👩‍🏫 El registro por materia vive en el MÓDULO DE COMUNICADOS (hoja
@@ -5742,6 +5743,7 @@ function renderReportes(){
 }
 
 // ============ CALIFICACIONES ============
+// 🔗 PLANILLAS POR GRADO + TURNO + SECCIÓN (v3.90)
 // 🔗 PLANILLAS POR GRADO — Esc. 1.281 Katueté
 // El enlace NO se muestra en la app: va codificado y solo lo usa el código.
 // Para agregar otro grado: agregá la clave y el valor codificado con d64().
@@ -5751,27 +5753,36 @@ const NOTAS_API_URLS = {
   '9no Grado': d64('aHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J5Sjk4czF3TEtJUXNnU283Wkh3RVNqOF8zUWswamgyQ2VrT2U5cDljOHRFNUFJMVozQjFFT0swM0JrOWpVYWF5QTQvZXhlYw==')
 };
 const NOTAS_API_URL = ''; // fallback único (opcional)
-/** 🔑 Llave de una planilla: «9no Grado» o «9no Grado|Turno Tarde» (grado + turno). */
-function notasApiKey_(grado, turno){
-  const g = String(grado||'').trim();
-  const t = String(turno||'').trim();
-  return t ? (g + '|' + t) : g;
+/** Llave de planilla: grado|turno (legado) o grado|turno|sección. */
+function notasApiKey_(grado, turno, seccion){
+  const g=String(grado||'').trim(), t=String(turno||'').trim();
+  const sec=String(seccion||'').trim().toUpperCase();
+  if(sec) return g+'|'+t+'|'+sec;
+  return t ? (g+'|'+t) : g;
 }
-function getNotasApiUrl(grado, turno){
-  const map=Object.assign({}, NOTAS_API_URLS, loadStore('notasApiUrls',{}));
-  const g=String(grado|| (currentUser && (currentUser.hijoGrado||currentUser.grado)) || '').trim();
-  const t=String(turno||'').trim();
-  // 1) 🎯 la llave exacta del curso (grado + turno)
-  if(t && map[notasApiKey_(g,t)]) return String(map[notasApiKey_(g,t)]).trim();
-  // 2) la del grado solo (sirve si ese grado tiene una sola planilla)
+function getNotasApiUrl(grado, turno, seccion){
+  const map=Object.assign({},NOTAS_API_URLS,loadStore('notasApiUrls',{}));
+  const g=String(grado||(currentUser&&(currentUser.hijoGrado||currentUser.grado))||'').trim();
+  const t=String(turno||'').trim(), sec=String(seccion||'').trim().toUpperCase();
+  if(sec){
+    const exacta=notasApiKey_(g,t,sec);
+    if(map[exacta]) return String(map[exacta]).trim();
+    // Si ya existe cualquier vínculo A/B para este grado+turno, no caer en otra sección.
+    const pref=notasApiKey_(g,t)+'|';
+    if(Object.keys(map).some(k=>String(k).indexOf(pref)===0)) return '';
+  }
+  const legacy=t?notasApiKey_(g,t):g;
+  if(map[legacy]) return String(map[legacy]).trim();
   if(map[g]) return String(map[g]).trim();
-  // 3) coincidencia parcial del grado: "9no" ↔ "9no Grado", "noveno"
+  // Nunca caer silenciosamente a otro turno o grado cuando el curso está especificado.
+  if(t || sec) return '';
+  // Compatibilidad histórica por grado SOLO cuando no se indicó turno ni sección.
   const gKey=g.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,3);
   if(gKey){
     const k=Object.keys(map).find(kk=>String(kk).split('|')[0].toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,3)===gKey);
     if(k) return String(map[k]).trim();
   }
-  return String(NOTAS_API_URL || localStorage.getItem('notasApiUrl') || '').trim();
+  return String(NOTAS_API_URL||localStorage.getItem('notasApiUrl')||'').trim();
 }
 
 const NOTAS_SEED = {
@@ -6501,9 +6512,9 @@ function avisoEstadoAlumno(ci) {
 
 function alumnoApiUrl() {
   try {
-    const u = getNotasApiUrl(asisGradoActual());
+    const u = getNotasApiUrl(asisGradoActual(), asisTurnoActual(), asisSeccionActual());
     if (u) return u;
-    return getNotasApiUrl('9no Grado');   // respaldo
+    return getNotasApiUrl('9no Grado', 'Mañana (TM)', 'A');   // respaldo explícito del curso histórico
   } catch (e) { return ''; }
 }
 
@@ -9297,7 +9308,7 @@ function exportarAlumnosCSV(){
 // ---------- Verificación contra la planilla ----------
 function verificarCedula(id){
   const arr=alumnosStore(); const a=arr.find(x=>x.id===id); if(!a) return;
-  const url=getNotasApiUrl(a.grado||'9no Grado', a.turno||'');
+  const url=getNotasApiUrl(a.grado||'9no Grado', a.turno||'', a.seccion||'');
   if(!url) return toast('No hay planilla vinculada para '+a.grado);
   toast('🔍 Consultando la planilla…');
   jsonpCall(url, {ci:soloDig(a.cedula)}, function(err,data){
@@ -9314,12 +9325,14 @@ function verificarTodas(){
   if(!arr.length) return toast('Sin alumnos');
   if(!confirm('Se va a consultar la planilla por los '+arr.length+' alumnos.\nPuede tardar un minuto. ¿Continuar?')) return;
   let i=0, ok=0, no=0;
-  const url=getNotasApiUrl(arr[0].grado||'9no Grado');
-  if(!url) return toast('No hay planilla vinculada');
+  const url=getNotasApiUrl(arr[0].grado||'9no Grado',arr[0].turno||'',arr[0].seccion||'');
+  if(!url) return toast('No hay planilla vinculada para '+(arr[0].grado||'este curso')+' · Sec. '+(arr[0].seccion||'A'));
   const paso=()=>{
     if(i>=arr.length){ toast('✅ Verificación terminada: '+ok+' encontradas, '+no+' sin coincidir'); refrescar('alumnos'); return; }
     const a=arr[i];
-    jsonpCall(url, {ci:soloDig(a.cedula)}, function(err,data){
+    const urlAlumno=getNotasApiUrl(a.grado||'9no Grado',a.turno||'',a.seccion||'');
+    if(!urlAlumno){ a.verif='no'; no++; i++; return setTimeout(paso,0); }
+    jsonpCall(urlAlumno, {ci:soloDig(a.cedula)}, function(err,data){
       const cur=alumnosStore(); const b=cur.find(x=>x.id===a.id);
       if(data && data.ok){ b.verif='ok'; b.mat=data.materias.length; ok++; } else { b.verif='no'; no++; }
       guardarAlumnos(cur);
@@ -9771,7 +9784,7 @@ function renderCalificaciones(){
   }
   // ====== ¿Hay planilla de Google Sheets vinculada? ======
   const live = loadStore('notasLive_'+getAlumnoId(), null);
-  const apiUrl = getNotasApiUrl(currentUser.hijoGrado||currentUser.grado, currentUser.hijoTurno||currentUser.turno);
+  const apiUrl = getNotasApiUrl(currentUser.hijoGrado||currentUser.grado, currentUser.hijoTurno||currentUser.turno, currentUser.hijoSeccion||currentUser.seccion||'');
   const filas = Object.entries(NOTAS_SEED);
   const promDemo = (filas.reduce((s,[,v])=>s+v.prom,0)/filas.length).toFixed(1);
 
@@ -9952,7 +9965,9 @@ function jsonpCall(url, params, cb, opts){
 }
 function sincronizarNotas(){
   const grado = currentUser.hijoGrado || currentUser.grado;
-  if(!notasApiUrls_(grado).length){ openConfigPlanilla(); return; }
+  const turno = currentUser.hijoTurno || currentUser.turno || '';
+  const seccion = currentUser.hijoSeccion || currentUser.seccion || '';
+  if(!notasApiUrls_(grado,turno,seccion).length){ openConfigPlanilla(); return; }
   toast('🔄 Consultando la planilla de Google...');
   // ⬇️ v3.83: usa el mismo camino que el boletín (prueba todos los enlaces conocidos)
   notasBajar_((okk, data) => {
@@ -9973,7 +9988,8 @@ function sincronizarNotas(){
 function notasDiagnostico(){
   const grado = currentUser.hijoGrado || currentUser.grado;
   const turno = currentUser.hijoTurno || currentUser.turno || '';
-  const urls = notasApiUrls_(grado, turno);
+  const seccion = currentUser.hijoSeccion || currentUser.seccion || '';
+  const urls = notasApiUrls_(grado, turno, seccion);
   const ci = estCedulaActual_();
   openModal(`<h3 style="margin:0 0 4px">🩺 Conexión con la planilla de notas</h3>
     <div class="card-sub" style="margin-bottom:8px">Esto es lo que pasa desde <b>este</b> celular al pedir las calificaciones.</div>
@@ -10050,18 +10066,19 @@ function tablaComparativa(){
  *    1) el del grado,  2) los demás guardados,  3) el de fábrica.
  * Así, si en un celular quedó un enlace viejo, igual encuentra el bueno.
  */
-function notasApiUrls_(grado, turno){
-  const g = String(grado || (currentUser && (currentUser.hijoGrado || currentUser.grado)) || '').trim();
-  const t = String(turno || '').trim();
-  const map = Object.assign({}, NOTAS_API_URLS, loadStore('notasApiUrls', {}));
-  const out = [];
-  const add = u => { u = String(u || '').trim(); if (u && out.indexOf(u) < 0) out.push(u); };
-  add(t ? map[notasApiKey_(g, t)] : '');               // 🎯 el del curso exacto
-  add(map[g]);                                        // el del grado (guardado manda)
-  Object.keys(map).forEach(k => add(map[k]));         // otros grados: mismo proyecto
-  Object.keys(NOTAS_API_URLS).forEach(k => add(NOTAS_API_URLS[k]));  // 🏭 el de fábrica, siempre al final
-  add(NOTAS_API_URL);
-  try { add(localStorage.getItem('notasApiUrl')); } catch (e) { }
+function notasApiUrls_(grado, turno, seccion){
+  const g=String(grado||(currentUser&&(currentUser.hijoGrado||currentUser.grado))||'').trim();
+  const t=String(turno||'').trim(), sec=String(seccion||'').trim().toUpperCase();
+  const map=Object.assign({},NOTAS_API_URLS,loadStore('notasApiUrls',{})), out=[];
+  const add=u=>{u=String(u||'').trim();if(u&&out.indexOf(u)<0)out.push(u);};
+  if(sec){
+    const exact=map[notasApiKey_(g,t,sec)]; if(exact){add(exact);return out;}
+    const pref=notasApiKey_(g,t)+'|';
+    if(Object.keys(map).some(k=>String(k).indexOf(pref)===0)) return out; // nunca probar otra sección
+  }
+  add(t?map[notasApiKey_(g,t)]:'');
+  add(map[g]);
+  if(!sec){Object.keys(map).forEach(k=>add(map[k]));Object.keys(NOTAS_API_URLS).forEach(k=>add(NOTAS_API_URLS[k]));add(NOTAS_API_URL);try{add(localStorage.getItem('notasApiUrl'));}catch(e){}}
   return out;
 }
 /**
@@ -10154,7 +10171,8 @@ function notasBajar_(cb){
   cb = cb || function(){};
   const grado = currentUser.hijoGrado || currentUser.grado;
   const turno = currentUser.hijoTurno || currentUser.turno || '';
-  const urls = notasApiUrls_(grado, turno);
+  const seccion = currentUser.hijoSeccion || currentUser.seccion || '';
+  const urls = notasApiUrls_(grado, turno, seccion);
   if(!urls.length) return cb(false, 'La planilla de este curso no está vinculada.');
   const ci = estCedulaActual_();
   if (!ci) {
@@ -10308,7 +10326,7 @@ function cursosPadron_(){
     if (!g) return;
     const t = String(a.turno||'').trim();
     const sec = String(a.seccion||'A').toUpperCase();
-    const k = notasApiKey_(g, t);
+    const k = notasApiKey_(g, t, sec);
     if (set[k]) return;
     set[k] = true;
     out.push({ k: k, grado: g, turno: t, seccion: sec,
@@ -10322,14 +10340,14 @@ function openConfigPlanilla(){
   const map = Object.assign({}, NOTAS_API_URLS, loadStore('notasApiUrls', {}));
   const cursos = cursosPadron_();
   const fila = (c, i) => {
-    const url = String(map[notasApiKey_(c.grado, c.turno)] || map[c.grado] || '').trim();
+    const url = String(getNotasApiUrl(c.grado,c.turno,c.seccion) || '').trim();
     const ok = !!url;
     return `<div style="border:1px solid ${ok?'#BBF7D0':'#E2E8F0'};border-radius:11px;padding:10px;margin-bottom:8px;background:${ok?'#F0FDF4':'#FAFAFA'}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <b style="font-size:12.5px">${c.label}</b>
         <span class="pill ${ok?'pill-green':'pill-amber'}">${ok?'✅ vinculada':'⚠️ falta vincular'}</span>
       </div>
-      <input class="input" id="apiCurso_${i}" data-curso="${c.grado}|${c.turno}" data-label="${c.label}"
+      <input class="input" id="apiCurso_${i}" data-curso="${c.grado}|${c.turno}|${c.seccion}" data-label="${c.label}"
         value="${url.replace(/"/g,'&quot;')}" placeholder="https://script.google.com/macros/s/…/exec"
         style="margin-top:7px;width:100%;font-family:ui-monospace,Consolas,monospace;font-size:11px">
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
@@ -10339,7 +10357,7 @@ function openConfigPlanilla(){
     </div>`;
   };
   openModal(`<h3 style="margin:0 0 4px">🔗 Planillas de notas por curso</h3>
-    <div class="card-sub" style="margin-bottom:10px">Cada curso tiene <b>su propia planilla</b>. Pegá el <b>/exec</b> de cada una y guardá. Los cursos que ya están vinculados aparecen en verde.</div>
+    <div class="card-sub" style="margin-bottom:10px">Cada grado, turno y sección tiene <b>su propia planilla</b>. Pegá el <b>/exec</b> correspondiente y guardá. Las planillas vinculadas aparecen en verde; A y B se configuran por separado.</div>
     ${cursos.length ? cursos.map(fila).join('') : `<div style="padding:14px;text-align:center;color:#64748B;font-size:12.5px">
       Todavía no hay alumnos cargados, así que no hay cursos para vincular.<br>Cargá primero los alumnos en 👥 Alumnos.</div>`}
     <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;font-size:11.5px;color:#1E3A8A;margin-top:4px">
@@ -10379,13 +10397,8 @@ function guardarConfigPlanilla(){
     const v = String(inp.value || '').trim();
     if (!k) return;
     if (!v) { if (map[k]) { delete map[k]; vacios++; } return; }
-    const g = k.split('|')[0];
-    if (k.split('|')[1]) {
-      map[k] = v;
-      delete map[g];            // si el curso tiene turno, manda la llave del curso
-    } else {
-      map[g] = v;
-    }
+    const partes=k.split('|'), g=partes[0];
+    if(partes.length>=2){ map[k]=v; if(partes.length===2) delete map[g]; } else map[g]=v;
     n++;
   });
   saveStore('notasApiUrls', map);
@@ -11177,6 +11190,6 @@ let deferredPrompt=null; window.addEventListener('beforeinstallprompt',e=>{e.pre
 function promptInstall(){ if(deferredPrompt) deferredPrompt.prompt(); else toast('📲 Menú ⋮ → Agregar a pantalla principal'); }
 </script>
 <div id="printArea"></div>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63d78ff0fdb1d17',t:'MTc5NjI0NzQ0NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63d78ff0fdb1d17',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63e1b6fee5df1e9',t:'MTc5NjI1NDA5Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63e1b6fee5df1e9',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
