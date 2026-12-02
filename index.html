@@ -301,7 +301,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 
     <div class="pt-foot">
       <b>Portal Educativo 1.281</b> · uso oficial de la escuela<br>
-      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.88</span>
+      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.89</span>
     </div>
   </div>
 </div>
@@ -461,7 +461,7 @@ function loadStore(k, fb){ try{ return JSON.parse(localStorage.getItem(k)) ?? fb
 // FORZAR ACTUALIZACIÓN A v2.1 - Tareas interactivas
 const APP_VERSION='2.2-corregida';
 /** 🏷️ sello que se muestra en el menú (dirección + versión de la PWA). Se cambia solo acá. */
-const APP_VERSION_UI='v3.88';
+const APP_VERSION_UI='v3.89';
 if(localStorage.getItem('app_version') !== APP_VERSION){
   localStorage.setItem('actividades', JSON.stringify(actividadesSeed));
   localStorage.setItem('entregasInteractivas', JSON.stringify([]));
@@ -8146,7 +8146,7 @@ function tarBajar(cb) {
     const filas = res.filas || [];
     if (!filas.length) return cb(true, { nuevos: 0, total: loadStore('actividades', []).length });
     const local = loadStore('actividades', []);
-    let nuevos = 0;
+    let nuevos = 0, actualizados = 0;
     filas.forEach(f => {
       let obj = null;
       try { obj = JSON.parse(decodeURIComponent(f[12] || '')); } catch (e) { return; }
@@ -8161,12 +8161,23 @@ function tarBajar(cb) {
         materialTexto: obj.materialTexto || '', materialUrl: obj.materialUrl || '',
         estado: 'pendiente', fecha: fechaLimpia(f[9]), cursoId: '9A', app: false, remota: true
       };
-      if (ya >= 0) { return; }          // ya la tengo: no la toco
+      if (ya >= 0) {
+        // Actualiza el material agregado después: los celulares conservan copias locales.
+        const anterior = local[ya];
+        const textoNuevo = String(tarea.materialTexto || '');
+        const enlaceNuevo = String(tarea.materialUrl || '');
+        if (String(anterior.materialTexto || '') !== textoNuevo || String(anterior.materialUrl || '') !== enlaceNuevo) {
+          anterior.materialTexto = textoNuevo;
+          anterior.materialUrl = enlaceNuevo;
+          actualizados++;
+        }
+        return;
+      }
       local.push(tarea); nuevos++;
     });
-    if (nuevos) saveStore('actividades', local);
+    if (nuevos || actualizados) saveStore('actividades', local);
     tarMarcarSync('ok', local.length + ' tareas');
-    cb(true, { nuevos, total: local.length });
+    cb(true, { nuevos, actualizados, total: local.length });
   }, { timeout: 45000 });
 }
 
@@ -11166,6 +11177,6 @@ let deferredPrompt=null; window.addEventListener('beforeinstallprompt',e=>{e.pre
 function promptInstall(){ if(deferredPrompt) deferredPrompt.prompt(); else toast('📲 Menú ⋮ → Agregar a pantalla principal'); }
 </script>
 <div id="printArea"></div>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63d5886e8f3a50b',t:'MTc5NjI0NjExNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63d5886e8f3a50b',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63d78ff0fdb1d17',t:'MTc5NjI0NzQ0NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63d78ff0fdb1d17',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
