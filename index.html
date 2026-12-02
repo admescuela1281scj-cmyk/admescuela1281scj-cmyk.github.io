@@ -301,7 +301,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 
     <div class="pt-foot">
       <b>Portal Educativo 1.281</b> · uso oficial de la escuela<br>
-      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.87</span>
+      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.88</span>
     </div>
   </div>
 </div>
@@ -461,7 +461,7 @@ function loadStore(k, fb){ try{ return JSON.parse(localStorage.getItem(k)) ?? fb
 // FORZAR ACTUALIZACIÓN A v2.1 - Tareas interactivas
 const APP_VERSION='2.2-corregida';
 /** 🏷️ sello que se muestra en el menú (dirección + versión de la PWA). Se cambia solo acá. */
-const APP_VERSION_UI='v3.87';
+const APP_VERSION_UI='v3.88';
 if(localStorage.getItem('app_version') !== APP_VERSION){
   localStorage.setItem('actividades', JSON.stringify(actividadesSeed));
   localStorage.setItem('entregasInteractivas', JSON.stringify([]));
@@ -2950,6 +2950,8 @@ function iniciarTarea(id){
 
 
 
+function escTareaHtml(valor){ return String(valor == null ? '' : valor).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;'); }
+
 function renderDoingTask(){
   const t=doingTask;
   if(!t) return '';
@@ -2977,6 +2979,7 @@ function renderDoingTask(){
     <div style="margin:14px 0;background:#EFF6FF;border:1px solid #BFDBFE;padding:10px;border-radius:10px;font-size:12px">
       🔘 única · ☑️ múltiple · ⚖️ doble · 🔗 correspondencia · 🔢 jerarquización · ✍️ breve (esa la corrige el docente).
       Todo queda en la app, incluso sin internet.</div>
+    ${currentUser.role==='estudiante' && (t.materialTexto || t.materialUrl) ? `<section style="margin:12px 0;padding:14px;border:1px solid #BFDBFE;border-left:4px solid #1D4ED8;border-radius:12px;background:#F8FBFF"><b style="display:block;color:#12336B;margin-bottom:8px">📖 Material de lectura</b>${t.materialTexto?`<div style="font-size:14px;line-height:1.65;white-space:pre-wrap;margin-bottom:${t.materialUrl?'10px':'0'}">${escTareaHtml(t.materialTexto)}</div>`:''}${t.materialUrl?`<a href="${escTareaHtml(t.materialUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="font-size:12px">🔗 Abrir el libro o enlace</a>`:''}</section>`:''}
     ${items.map((p,i)=>`<div class="quiz-card">${renderPreguntaAlumno(p,i)}</div>`).join('')}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
       ${isPadre?`<button class="btn btn-ghost" style="flex:1;justify-content:center;padding:14px" onclick="doingTask=null;answers={};navigate('actividades')">Volver</button>`
@@ -3582,7 +3585,7 @@ function openCrearInteractiva() {
   const gradoIni = (currentUser.role === 'docente' && asisGradoActual()) ? asisGradoActual() : '9no Grado';
   window.__b = {
     titulo: '', materia: mats[0] || 'MATEMATICA', grado: gradoIni,
-    tiempo: '20 min', intentos: 2, desc: '', items: [],
+    tiempo: '20 min', intentos: 2, desc: '', materialTexto: '', materialUrl: '', items: [],
     vence: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
   };
   renderBuilder();
@@ -3648,6 +3651,13 @@ function renderBuilder() {
           ${[1, 2, 3].map(n => `<option value="${n}" ${n === b.intentos ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label style="font-size:12px;font-weight:700">Vence</label>
         <input type="date" class="input" value="${b.vence}" onchange="setB('vence',this.value)" style="margin:4px 0 10px"></div>
+    </div>
+
+    <div style="background:#F8FBFF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin:0 0 10px">
+      <b style="font-size:12px;color:#12336B">📖 Material para el alumno (opcional)</b>
+      <div style="font-size:11px;color:#64748B;margin:4px 0 7px">Solo lo verá el alumno al hacer la tarea. Podés pegar un fragmento, un enlace seguro (https://) o ambos. No se suben archivos.</div>
+      <textarea class="textarea" maxlength="4000" oninput="setB('materialTexto',this.value)" placeholder="Pegá aquí el texto o fragmento del libro (máximo 4.000 caracteres)" style="min-height:88px;margin-bottom:7px">${escTareaHtml(b.materialTexto||'')}</textarea>
+      <input class="input" type="url" maxlength="800" value="${escTareaHtml(b.materialUrl||'')}" oninput="setB('materialUrl',this.value)" placeholder="https:// enlace al libro o lectura (opcional)">
     </div>
 
     <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
@@ -3769,6 +3779,11 @@ function publicarTarea() {
   if (!b.items.length) return toast('Agregá al menos un ítem');
 
   const errores = [];
+  if (String(b.materialTexto||'').length > 4000) errores.push('El material de lectura no puede superar 4.000 caracteres');
+  if (String(b.materialUrl||'').trim()) {
+    try { const u = new URL(String(b.materialUrl).trim()); if (u.protocol !== 'https:') errores.push('El enlace debe comenzar con https://'); }
+    catch(e) { errores.push('Revisá el enlace del material: no parece una dirección válida'); }
+  }
   b.items.forEach((it, i) => {
     const n = i + 1;
     if (!String(it.q || '').trim()) errores.push(`Ítem ${n}: falta el enunciado`);
@@ -3805,6 +3820,7 @@ function publicarTarea() {
     cursoId: '9A', vence: b.vence, estado: 'pendiente', creador: currentUser.name,
     desc: b.desc || `Tarea interactiva de ${b.materia}. ${items.length} ítems. Corrección automática.`,
     tipo: 'interactiva', intentos: b.intentos, tiempo: b.tiempo, preguntas: items, puntos: totalPts,
+    materialTexto: String(b.materialTexto||'').trim(), materialUrl: String(b.materialUrl||'').trim(),
     app: true, fecha: new Date().toISOString()
   });
   saveStore('actividades', acts);
@@ -8090,7 +8106,8 @@ function tareaRegistro(t) {
   const json = encodeURIComponent(JSON.stringify({
     id: t.id, titulo: t.titulo, materia: t.materia, grado: t.grado, vence: t.vence,
     intentos: t.intentos, tiempo: t.tiempo, desc: t.desc, tipo: t.tipo,
-    creador: t.creador, puntos: t.puntos, preguntas: t.preguntas || []
+    creador: t.creador, puntos: t.puntos, preguntas: t.preguntas || [],
+    materialTexto: t.materialTexto || '', materialUrl: t.materialUrl || ''
   }));
   const sep = v => String(v == null ? '' : v).replace(/[|;]/g, ' ');
   return [sep(t.id), sep(t.titulo), sep(t.materia), sep(t.grado), sep(t.vence),
@@ -8141,6 +8158,7 @@ function tarBajar(cb) {
         vence: fechaLimpia(obj.vence || f[4]), intentos: Number(obj.intentos || f[5] || 1), tiempo: obj.tiempo || f[6],
         desc: obj.desc || '', tipo: 'interactiva', creador: obj.creador || f[8],
         puntos: Number(obj.puntos || f[7] || 0), preguntas: obj.preguntas || [],
+        materialTexto: obj.materialTexto || '', materialUrl: obj.materialUrl || '',
         estado: 'pendiente', fecha: fechaLimpia(f[9]), cursoId: '9A', app: false, remota: true
       };
       if (ya >= 0) { return; }          // ya la tengo: no la toco
@@ -11148,6 +11166,6 @@ let deferredPrompt=null; window.addEventListener('beforeinstallprompt',e=>{e.pre
 function promptInstall(){ if(deferredPrompt) deferredPrompt.prompt(); else toast('📲 Menú ⋮ → Agregar a pantalla principal'); }
 </script>
 <div id="printArea"></div>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63d0fe0b80429e4',t:'MTc5NjI0MzEzOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63d0fe0b80429e4',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63d5886e8f3a50b',t:'MTc5NjI0NjExNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63d5886e8f3a50b',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
