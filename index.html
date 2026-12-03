@@ -301,7 +301,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 
     <div class="pt-foot">
       <b>Portal Educativo 1.281</b> · uso oficial de la escuela<br>
-      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.90</span>
+      Funciona sin internet en el celular · <span class="pt-ver" id="selloVersion">PWA v3.91</span>
     </div>
   </div>
 </div>
@@ -461,7 +461,7 @@ function loadStore(k, fb){ try{ return JSON.parse(localStorage.getItem(k)) ?? fb
 // FORZAR ACTUALIZACIÓN A v2.1 - Tareas interactivas
 const APP_VERSION='2.2-corregida';
 /** 🏷️ sello que se muestra en el menú (dirección + versión de la PWA). Se cambia solo acá. */
-const APP_VERSION_UI='v3.90';
+const APP_VERSION_UI='v3.91';
 if(localStorage.getItem('app_version') !== APP_VERSION){
   localStorage.setItem('actividades', JSON.stringify(actividadesSeed));
   localStorage.setItem('entregasInteractivas', JSON.stringify([]));
@@ -5750,7 +5750,8 @@ function renderReportes(){
 function d64(s){ try{ return decodeURIComponent(escape(atob(String(s||'').trim()))); }catch(e){ return ''; } }
 const API_TOKEN = '1281katuete';   // debe coincidir con TOKEN_PWA del Apps Script
 const NOTAS_API_URLS = {
-  '9no Grado': d64('aHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J5Sjk4czF3TEtJUXNnU283Wkh3RVNqOF8zUWswamgyQ2VrT2U5cDljOHRFNUFJMVozQjFFT0swM0JrOWpVYWF5QTQvZXhlYw==')
+  '9no Grado': d64('aHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J5Sjk4czF3TEtJUXNnU283Wkh3RVNqOF8zUWswamgyQ2VrT2U5cDljOHRFNUFJMVozQjFFT0swM0JrOWpVYWF5QTQvZXhlYw=='),
+  '1er Grado|Mañana (TM)|A': d64('aHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J6dmxMcmRzSEZhN0kwMmtFLWVIbVhVRW4wRVNsc1dILUF2aU5YU0dlRzJna0VWQUJkTzVqMmY5S0JwYlgxMnB5VzZBQS9leGVj')
 };
 const NOTAS_API_URL = ''; // fallback único (opcional)
 /** Llave de planilla: grado|turno (legado) o grado|turno|sección. */
@@ -5791,6 +5792,50 @@ const NOTAS_SEED = {
   'Ciencias':     {1:5, 2:4.5, 3:5, prom:4.8},
   'Ciencias Sociales':{1:4,2:4, 3:4, prom:4.0}
 };
+// Sincronización específica del padrón 1.º mañana A 2027.
+function rosterEs1MA_(a){
+  if(!a) return false;
+  const grado=String(a.grado||'').trim().toLowerCase();
+  const turno=String(a.turno||'').trim().toLowerCase();
+  return grado==='1er grado' && (turno==='mañana (tm)'||turno==='mañana') && String(a.seccion||'').trim().toUpperCase()==='A';
+}
+function rosterUrl1MA_(){ return getNotasApiUrl('1er Grado','Mañana (TM)','A'); }
+function rosterCall1MA_(params,cb){
+  const url=rosterUrl1MA_();
+  if(!url) return (cb||function(){})(false,{ok:false,error:'Falta configurar el enlace de 1.º mañana A.'});
+  jsonpCall(url,params||{},res=>{
+    if(!res||!res.ok) return (cb||function(){})(false,res||{ok:false,error:'Sin respuesta del servidor'});
+    (cb||function(){})(true,res);
+  },{timeout:45000});
+}
+function rosterAlta1MA_(a,cb){
+  if(!rosterEs1MA_(a)) return (cb||function(){})(true,{omitido:true});
+  rosterCall1MA_({rosteradd:'1',ced:soloDig(a.cedula),nombre:String(a.nombre||'').trim()},cb);
+}
+function rosterEstado1MA_(a,activo,cb){
+  if(!rosterEs1MA_(a)) return (cb||function(){})(true,{omitido:true});
+  rosterCall1MA_({rosterstate:'1',ced:soloDig(a.cedula),estado:activo?'ACTIVO':'INACTIVO'},cb);
+}
+function padron1MAPull_(cb){
+  cb=cb||function(){};
+  rosterCall1MA_({rosterget:'1'},(ok,res)=>{
+    if(!ok) return cb(false,res&&res.error||'No se pudo leer COMUNICACION');
+    const local=alumnosStore(); let nuevos=0,actualizados=0;
+    (res.filas||[]).forEach(f=>{
+      const ci=soloDig(f[1]); if(!ci) return;
+      const reg={codigo:ci,cedula:ci,nombre:String(f[2]||''),grado:'1er Grado',turno:'Mañana (TM)',seccion:'A',
+        curso:'1er A - Mañana (TM)',pin:pinBonito(f[7]||ci.slice(-4)),estado:String(f[8]||'activo').toLowerCase(),
+        celPadre:'',verif:'',roster2027:'COMUNICACION'};
+      const old=local.find(x=>soloDig(x.cedula)===ci);
+      if(old){ Object.assign(old,reg); actualizados++; }
+      else { local.push(Object.assign({id:Date.now()+Math.floor(Math.random()*999)},reg)); nuevos++; }
+    });
+    // No activar la sincronización antigua de lista completa: solo guardar caché local.
+    saveStore('adm_alumnos',local); saveStore('alm_padron_ts',Date.now());
+    return cb(true,{nuevos,actualizados,total:(res.filas||[]).length});
+  });
+}
+
 // ================= 👥 MÓDULO ALUMNOS (solo Dirección) =================
 // Carga manual uno a uno, importación masiva (Excel .xlsx / CSV / pegado) y
 // verificación de cédulas contra la planilla de Google Sheets.
@@ -5828,10 +5873,11 @@ function alumnosStore(){
   }catch(e){}
   return arr;
 }
-function guardarAlumnos(arr, cb){
+function guardarAlumnos(arr, cb, opts){
+  opts=opts||{};
   saveStore('adm_alumnos', arr);
-  // ☁️ se sube solo a la hoja ALUMNOS (si no hay internet, queda pendiente)
-  try{
+  // La sincronización COMUNICACION se envía por operación individual; no se manda la lista completa.
+  if(!opts.skipLegacy) try{
     if(typeof alumnosSubir==='function'){
       setTimeout(()=>{
         alumnosSubir((ok,det)=>{
@@ -5901,6 +5947,7 @@ function renderAlumnos(){
       ${alumnosBadge()}
       <button class="btn btn-ghost" onclick="alumnosSubirUI()">☁️ Subir fichas a la planilla</button>
       <button class="btn btn-ghost" onclick="alumnosBajarUI()">⬇️ Traer fichas de la planilla</button>
+      <button class="btn btn-ghost" onclick="padron1MAPull_(function(ok,d){toast(ok?'☁️ 1.º mañana A actualizado: '+d.total+' alumnos':'⚠️ '+d);refrescar('alumnos')})">⬇️ Actualizar 1.º mañana A 2027</button>
       <button class="btn btn-ghost" onclick="padronBuscarUI()">🧲 Buscar alumnos que faltan</button>
       <button class="btn btn-ghost" onclick="probarCedulaUI()">🔎 Probar una cédula</button>
       <button class="btn btn-ghost" onclick="alumnosSubirSiPendiente(true)">📤 Reintentar pendientes</button>
@@ -6118,17 +6165,21 @@ function guardarAlumnoForm(id){
   else { datos.id=(Math.max(0,...arr.map(x=>x.id||0))+1); arr.push(datos); }
   // ☁️ se avisa EN VOZ ALTA si la ficha llegó a la planilla:
   //    si no llega, el alumno no puede entrar desde su celular.
-  guardarAlumnos(arr, (ok, det) => {
+  if(rosterEs1MA_(datos)){
+    guardarAlumnos(arr,null,{skipLegacy:true});
+    if(!id) rosterAlta1MA_(datos,(ok,det)=>{
+      if(ok) toast('✅ Alumno agregado en PWA y COMUNICACION');
+      else { saveStore('roster1ma_pend',true); toast('⚠️ Quedó en este equipo, pero no llegó a COMUNICACION: '+(det&&det.error||'revisá la conexión')); }
+    });
+    else toast('✅ Ficha actualizada en este equipo. Para reflejar un cambio de nombre, actualizá también COMUNICACION.');
+  } else guardarAlumnos(arr, (ok, det) => {
     if(ok) toast('✅ ' + (id?'Alumno actualizado':'Alumno agregado') + ' y subido a la planilla');
-    else {
-      alumnosPendSet(true);
-      toast('⚠️ Guardado en ESTE equipo, pero no subió a la planilla. Tocá «☁️ Subir fichas a la planilla».');
-    }
+    else { alumnosPendSet(true); toast('⚠️ Guardado en ESTE equipo, pero no subió a la planilla. Tocá «☁️ Subir fichas a la planilla».'); }
   });
   closeModal(); refrescar('alumnos');
   toast('⏳ ' + (id?'Guardando cambios…':'Agregando alumno…'));
 }
-function eliminarAlumno(id){
+function eliminarAlumnoLegacy_(id){
   const arr=alumnosStore();
   const a=arr.find(x=>x.id===id); if(!a) return;
   // 🗑️ v3.74 — borrado DEFINITIVO: sale de este equipo Y de la planilla
@@ -6155,6 +6206,17 @@ function eliminarAlumno(id){
   });
   refrescar('alumnos');
   toast('⏳ Eliminando y actualizando la planilla…');
+}
+
+function eliminarAlumno(id){
+  const arr=alumnosStore(), a=arr.find(x=>x.id===id); if(!a) return;
+  if(!rosterEs1MA_(a)) return eliminarAlumnoLegacy_(id);
+  if(!confirm('¿Dar de baja a '+a.nombre+'?\n\nSe conservarán su fila, calificaciones e historial.')) return;
+  a.estado='retirado'; a.bajaFecha=hoyISO();
+  guardarAlumnos(arr,null,{skipLegacy:true});
+  rosterEstado1MA_(a,false,(ok,r)=>toast(ok?'🚪 Baja guardada en COMUNICACION':'⚠️ Baja local; no se pudo actualizar COMUNICACION'));
+  movRegistrar({cedula:soloDig(a.cedula),nombre:a.nombre,tipo:'baja',desde:'1er Grado Mañana A',hacia:'',motivo:'baja desde la PWA'});
+  refrescar('alumnos');
 }
 
 /* ============================================================================
@@ -6301,7 +6363,8 @@ function bajaAlumnoConfirmar(id) {
   a.bajaDestino = destino;
   a.bajaObs = obs;
 
-  guardarAlumnos(arr);
+  if(rosterEs1MA_(a)){ guardarAlumnos(arr,null,{skipLegacy:true}); rosterEstado1MA_(a,false,(ok,r)=>{ if(!ok) toast('⚠️ Baja local; no se pudo actualizar COMUNICACION'); }); }
+  else guardarAlumnos(arr);
   movRegistrar({
     cedula: soloDig(a.cedula), nombre: a.nombre, tipo: 'baja',
     desde: [a.grado, a.turno, a.seccion].filter(Boolean).join(' '),
@@ -6322,7 +6385,8 @@ function reactivarAlumno(id) {
   const antes = a.estado;
   a.estado = 'activo';
   delete a.bajaFecha; delete a.bajaDestino; delete a.bajaObs;
-  guardarAlumnos(arr);
+  if(rosterEs1MA_(a)){ guardarAlumnos(arr,null,{skipLegacy:true}); rosterEstado1MA_(a,true,(ok,r)=>{ if(!ok) toast('⚠️ Reactivación local; no se pudo actualizar COMUNICACION'); }); }
+  else guardarAlumnos(arr);
   movRegistrar({
     cedula: soloDig(a.cedula), nombre: a.nombre, tipo: 'reactivacion',
     desde: ESTADOS_ALUMNO[antes] ? ESTADOS_ALUMNO[antes].label : antes,
@@ -6386,7 +6450,7 @@ function moverAlumnoConfirmar(id) {
 
 /* ----------------- ELIMINAR DEFINITIVO (solo errores) ----------------- */
 
-function eliminarDefinitivo(id) {
+function eliminarDefinitivoLegacy_(id) {
   const arr = alumnosStore();
   const a = arr.find(x => x.id === id);
   if (!a) return;
@@ -6681,9 +6745,20 @@ function alumnosSubirSiPendiente(avisar) {
   });
 }
 
+function eliminarDefinitivo(id){
+  const arr=alumnosStore(), a=arr.find(x=>x.id===id); if(!a) return;
+  if(!rosterEs1MA_(a)) return eliminarDefinitivoLegacy_(id);
+  if(!confirm('¿Dar de baja a '+a.nombre+'? No se borrarán sus notas ni su historial.')) return;
+  a.estado='retirado'; a.bajaFecha=hoyISO();
+  guardarAlumnos(arr,null,{skipLegacy:true});
+  rosterEstado1MA_(a,false,(ok,r)=>toast(ok?'🚪 Baja registrada conservando el historial':'⚠️ Baja local; sincronización pendiente'));
+  movRegistrar({cedula:soloDig(a.cedula),nombre:a.nombre,tipo:'baja',desde:'1er Grado Mañana A',hacia:'',motivo:'baja desde la PWA'});
+  refrescar('alumnos');
+}
+
 /* ---------- BAJAR ---------- */
 /** Trae las fichas de la planilla y las mezcla con las locales. */
-function alumnosBajar(cb) {
+function alumnosBajarLegacy_(cb) {
   cb = cb || function () { };
   jsonpAlumno_({ alumget: '1' }, (ok2, res) => {
     if (!ok2 || !res || !res.ok) return cb(false, (res && res.error) || 'La planilla no respondió');
@@ -6716,11 +6791,22 @@ function alumnosBajar(cb) {
       }
     });
 
-    guardarAlumnos(local);
+    guardarAlumnos(local,null,{skipLegacy:true});
     saveStore('alm_padron_ts', Date.now());     // 📌 este equipo YA tiene el padrón de verdad
     alumnosMarcarSync('ok', 'bajadas ' + filas.length);
     cb(true, { nuevos, actualizados, total: filas.length });
   }, { timeout: 60000 });
+}
+
+function alumnosBajar(cb){
+  cb=cb||function(){};
+  padron1MAPull_((ok1,det1)=>{
+    alumnosBajarLegacy_((ok2,det2)=>{
+      if(ok2) return cb(true,det2);
+      if(ok1) return cb(true,det1);
+      cb(false,det2||det1||'No se pudo sincronizar el padrón');
+    });
+  });
 }
 
 /* ---------- MOVIMIENTOS ---------- */
@@ -9430,13 +9516,19 @@ function importarPegado(){
 function confirmarImportacion(){
   if(!importPendiente.length) return toast('Nada para importar');
   const arr=alumnosStore();
+  const cedulasAntes=new Set(arr.map(x=>soloDig(x.cedula)));
   let nuevos=0, act=0;
   importPendiente.forEach(a=>{
     const ex=arr.find(x=>soloDig(x.cedula)===soloDig(a.cedula));
-    if(ex){ Object.assign(ex, a, {id:ex.id}); act++; }
+    if(ex){ const estadoPrevio=ex.estado||'activo'; Object.assign(ex, a, {id:ex.id,estado:estadoPrevio}); act++; }
     else { a.id=(Math.max(0,...arr.map(x=>x.id||0))+1); a.verif=''; arr.push(a); nuevos++; }
   });
-  guardarAlumnos(arr); importPendiente=[];
+  const lote1MA=importPendiente.length>0 && importPendiente.every(rosterEs1MA_);
+  // Solo enviar altas realmente nuevas; importar no reactiva alumnos inactivos.
+  const altas1MA=importPendiente.filter(a=>rosterEs1MA_(a) && !cedulasAntes.has(soloDig(a.cedula))).slice();
+  guardarAlumnos(arr,null,lote1MA?{skipLegacy:true}:{});
+  if(lote1MA) altas1MA.forEach(a=>rosterAlta1MA_(a,(ok,det)=>{ if(!ok){ saveStore('roster1ma_pend',true); toast('⚠️ No se pudo sincronizar '+a.nombre+' con COMUNICACION'); } }));
+  importPendiente=[];
   closeModal(); refrescar('alumnos');
   openModal(`<div style="text-align:center"><div style="font-size:40px">✅</div><h3>Importación completada</h3>
     <p style="font-size:14px"><b>${nuevos}</b> alumnos nuevos · <b>${act}</b> actualizados</p>
@@ -11190,6 +11282,6 @@ let deferredPrompt=null; window.addEventListener('beforeinstallprompt',e=>{e.pre
 function promptInstall(){ if(deferredPrompt) deferredPrompt.prompt(); else toast('📲 Menú ⋮ → Agregar a pantalla principal'); }
 </script>
 <div id="printArea"></div>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63e1b6fee5df1e9',t:'MTc5NjI1NDA5Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63e1b6fee5df1e9',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63e584ddc8f00f2',t:'MTc5NjI1NjU5MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63e584ddc8f00f2',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
